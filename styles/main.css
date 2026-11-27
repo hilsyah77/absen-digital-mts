@@ -6914,3 +6914,70 @@ body.mode-login {
   }
 }
 
+/* ===================================================================
+   BACKGROUND & CARD NAVIGASI SIDEBAR MODE GURU
+   =================================================================== */
+body:not(.mode-admin) .sidebar {
+  background: url('../assets/sidebar_teacher_bg.png') center center / cover no-repeat;
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+body:not(.mode-admin) .sidebar-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+body:not(.mode-admin) .sidebar .brand-text h1 {
+  color: #ffffff;
+}
+
+body:not(.mode-admin) .sidebar .brand-text span {
+  color: rgba(226, 232, 240, 0.82);
+}
+
+body:not(.mode-admin) .sidebar .nav-section-title {
+  color: rgba(191, 219, 254, 0.85);
+}
+
+body:not(.mode-admin) #sidebarNavTeacher .nav-link {
+  color: rgba(241, 245, 249, 0.94);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+body:not(.mode-admin) #sidebarNavTeacher .nav-link:hover {
+  background: rgba(255, 255, 255, 0.17);
+  color: #ffffff;
+}
+
+body:not(.mode-admin) #sidebarNavTeacher .nav-link.active {
+  background: linear-gradient(135deg, var(--emerald-500), var(--emerald-600));
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: 0 8px 20px -4px rgba(16, 185, 129, 0.45);
+}
+
+body:not(.mode-admin) .sidebar-footer {
+  background: rgba(2, 6, 23, 0.35);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+body:not(.mode-admin) .sidebar .school-mini-card {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+}
+
+body:not(.mode-admin) .sidebar .school-icon-badge {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+body:not(.mode-admin) .sidebar .school-info-title {
+  color: #ffffff;
+}
+
+body:not(.mode-admin) .sidebar .school-info-subtitle {
+  color: rgba(226, 232, 240, 0.82);
+}
+
