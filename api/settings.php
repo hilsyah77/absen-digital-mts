@@ -117,9 +117,28 @@ if ($method === 'GET') {
             $picketRows = $pkStmt->fetchAll();
         } catch (Exception $e) {}
 
+        $versionFiles = [
+            __DIR__ . '/../index.html',
+            __DIR__ . '/../styles/main.css',
+            __DIR__ . '/../scripts/app.js',
+            __DIR__ . '/../scripts/data.js',
+            __DIR__ . '/../scripts/api-service.js'
+        ];
+        $maxMtime = 0;
+        foreach ($versionFiles as $vf) {
+            if (file_exists($vf)) {
+                $mt = @filemtime($vf);
+                if ($mt && $mt > $maxMtime) {
+                    $maxMtime = $mt;
+                }
+            }
+        }
+        $appVersion = $maxMtime > 0 ? date('Y.m.d.His', $maxMtime) : date('Y.m.d');
+
         $settings['_live_bundle'] = [
             'date'               => $queryDate,
             'server_time_ms'     => round(microtime(true) * 1000),
+            'app_version'        => $appVersion,
             'today_attendance'   => $todayAtt,
             'history_attendance' => $historyAtt,
             'teachers'           => $teachersList,

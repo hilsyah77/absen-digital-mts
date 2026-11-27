@@ -11667,6 +11667,57 @@ Status  : SAH & TERVERIFIKASI SISTEM ABSENSI DIGITAL`;
     }
   }
 
+  // OTA App Update Notification Handler (Mode Guru - Tanpa Instal Ulang APK)
+  let pendingAppUpdateVersion = null;
+  window.onAppUpdateAvailable = function (newVersion) {
+    try {
+      if (!newVersion) return;
+      pendingAppUpdateVersion = String(newVersion);
+
+      const isAdminActive = (typeof currentActiveRole !== "undefined" && currentActiveRole === "admin") ||
+                            (document.body && document.body.classList.contains("mode-admin"));
+      if (isAdminActive) return;
+
+      const banner = document.getElementById("teacherAppUpdateBanner");
+      const verLabel = document.getElementById("appUpdateVersionLabel");
+      const btnNow = document.getElementById("btnApplyAppUpdate");
+      const btnLater = document.getElementById("btnDismissAppUpdate");
+
+      if (verLabel) verLabel.textContent = `v${pendingAppUpdateVersion}`;
+      if (banner) banner.style.display = "flex";
+
+      if (btnNow && !btnNow.dataset.boundUpdate) {
+        btnNow.dataset.boundUpdate = "1";
+        btnNow.addEventListener("click", () => {
+          btnNow.disabled = true;
+          btnNow.textContent = "Memperbarui...";
+          if (typeof ApiService !== "undefined" && typeof ApiService.applyAppUpdate === "function") {
+            ApiService.applyAppUpdate(pendingAppUpdateVersion);
+          } else {
+            window.location.reload();
+          }
+        });
+      }
+
+      if (btnLater && !btnLater.dataset.boundDismiss) {
+        btnLater.dataset.boundDismiss = "1";
+        btnLater.addEventListener("click", () => {
+          if (banner) banner.style.display = "none";
+        });
+      }
+
+      if (typeof showToast === "function") {
+        showToast(
+          "Pembaruan Aplikasi Tersedia",
+          "Versi terbaru sudah siap. Klik 'Perbarui Sekarang' di dashboard tanpa perlu instal ulang APK.",
+          "info"
+        );
+      }
+    } catch (err) {
+      console.warn("[AppUpdate] Warning:", err);
+    }
+  };
+
   // Real-Time Sync Callback
   window.onCloudSyncUpdate = function () {
     try {

@@ -31,6 +31,26 @@ const ApiService = {
   _isPulling: false,
   _pendingWrites: 0,
   _lastWriteTimeMs: 0,
+  _loadedAppVersion: null,
+  _notifiedAppVersion: null,
+
+  applyAppUpdate(newVersion) {
+    try {
+      if (newVersion) {
+        localStorage.setItem("hadir_guru_applied_app_version", String(newVersion));
+      }
+      if (typeof caches !== "undefined" && typeof caches.keys === "function") {
+        caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))).catch(() => {});
+      }
+    } catch (e) {}
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("_upd", String(newVersion || Date.now()));
+      window.location.replace(url.toString());
+    } catch (e) {
+      window.location.reload();
+    }
+  },
 
   isApplyingServer() {
     return this._isApplyingServer;
@@ -705,6 +725,25 @@ const ApiService = {
       if (hasChanges && typeof window.onCloudSyncUpdate === "function") {
         window.onCloudSyncUpdate();
       }
+
+      // Deteksi pembaruan versi aplikasi dari server VPS (OTA update tanpa instal ulang APK)
+      const serverVersion = bundle && bundle.app_version ? String(bundle.app_version).trim() : "";
+      if (serverVersion) {
+        const appliedVersion = localStorage.getItem("hadir_guru_applied_app_version");
+        if (!this._loadedAppVersion) {
+          this._loadedAppVersion = appliedVersion || serverVersion;
+          if (!appliedVersion) {
+            localStorage.setItem("hadir_guru_applied_app_version", serverVersion);
+          }
+        }
+        if (serverVersion !== this._loadedAppVersion && this._notifiedAppVersion !== serverVersion) {
+          this._notifiedAppVersion = serverVersion;
+          if (typeof window.onAppUpdateAvailable === "function") {
+            window.onAppUpdateAvailable(serverVersion);
+          }
+        }
+      }
+
       this._isPulling = false;
       return true;
     } catch (e) {
