@@ -5850,12 +5850,10 @@ body.mode-login {
 }
 
 .login-view-wrapper {
-  background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 50%, #a7f3d0 100%);
+  background: url('../assets/login_bg.jpg') center center / cover no-repeat fixed;
 }
 
-.login-glow-1 { background: rgba(16, 185, 129, 0.22); }
-.login-glow-2 { background: rgba(125, 211, 252, 0.35); }
-.login-backdrop-glow { opacity: 0.55; }
+.login-backdrop-glow { display: none; }
 
 .login-logo-ring {
   background: linear-gradient(135deg, #ffffff, #a7f3d0);
