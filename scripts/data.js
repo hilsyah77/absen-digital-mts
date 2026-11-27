@@ -2063,6 +2063,7 @@ const StorageService = {
     
     const todayCheckOut = this.getTodayCheckOutSchedule(targetDate);
     const checkOutTime = todayCheckOut.time || "14:00";
+    const checkOutEnd = "16:00"; // Batas akhir check-out fix semua hari pukul 16:00 WIB
 
     const parseToMinutes = (str) => {
       if (!str) return 0;
@@ -2075,12 +2076,14 @@ const StorageService = {
     const standardMins = parseToMinutes(checkInStandard);
     const lateLimitMins = parseToMinutes(checkInLateLimit);
     const checkOutMins = parseToMinutes(checkOutTime);
+    const checkOutEndMins = parseToMinutes(checkOutEnd);
 
     return {
       checkInStart,
       checkInStandard,
       checkInLateLimit,
       checkOutTime,
+      checkOutEnd,
       dayGroup: todayCheckOut.dayGroup,
       currentMinutes,
       isBeforeCheckInStart: currentMinutes < startMins,
@@ -2088,7 +2091,9 @@ const StorageService = {
       isCheckInOnTime: currentMinutes >= startMins && currentMinutes <= standardMins,
       isCheckInLateTolerance: currentMinutes > standardMins && currentMinutes <= lateLimitMins,
       isCheckInExpired: currentMinutes > lateLimitMins,
-      isCheckOutAllowed: currentMinutes >= checkOutMins
+      isBeforeCheckOutStart: currentMinutes < checkOutMins,
+      isCheckOutExpired: currentMinutes > checkOutEndMins,
+      isCheckOutAllowed: currentMinutes >= checkOutMins && currentMinutes <= checkOutEndMins
     };
   },
 

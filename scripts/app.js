@@ -681,13 +681,22 @@ function initMainApplication() {
       const clockScheduleHint = document.getElementById("clockScheduleHint");
       if (clockScheduleHint) {
         const dayTag = timeStatus.dayGroup ? ` (${timeStatus.dayGroup})` : "";
-        clockScheduleHint.innerHTML = `Standar Jam Masuk: <strong id="clockStdCheckIn">${timeStatus.checkInStandard} WIB</strong> &bull; Jam Pulang${dayTag}: <strong id="clockStdCheckOut">${timeStatus.checkOutTime} WIB</strong>`;
+        const outEnd = timeStatus.checkOutEnd || "16:00";
+        clockScheduleHint.innerHTML = `Standar Jam Masuk: <strong id="clockStdCheckIn">${timeStatus.checkInStandard} WIB</strong> &bull; Jam Pulang${dayTag}: <strong id="clockStdCheckOut">${timeStatus.checkOutTime} - ${outEnd} WIB</strong>`;
       }
       const bannerJamPulang = document.getElementById("bannerJamPulang");
       if (bannerJamPulang) {
-        bannerJamPulang.textContent = `Jam Pulang Hari Ini: ${timeStatus.checkOutTime} WIB (${timeStatus.dayGroup})`;
+        const outEnd = timeStatus.checkOutEnd || "16:00";
+        bannerJamPulang.textContent = `Jam Pulang Hari Ini: ${timeStatus.checkOutTime} - ${outEnd} WIB (${timeStatus.dayGroup})`;
       }
     }
+
+    const hasCheckedOut = Boolean(
+      todayAttendance.checkOut &&
+      todayAttendance.checkOut.time &&
+      todayAttendance.checkOut.time !== "-" &&
+      todayAttendance.checkOut.time !== "--:-- WIB"
+    );
 
     if (todayAttendance.status === "Belum Absen") {
       if (statusBadge) statusBadge.className = "status-badge status-belum-absen";
@@ -755,6 +764,51 @@ function initMainApplication() {
           sidebarStatusBadge.style.color = "#92400E";
         }
       }
+    } else if (todayAttendance.status === "Pulang" || hasCheckedOut) {
+      if (statusBadge) statusBadge.className = "status-badge status-pulang";
+      if (statusText) statusText.textContent = "Sudah Absen Pulang";
+
+      if (checkInTimeEl) checkInTimeEl.textContent = todayAttendance.checkIn ? todayAttendance.checkIn.time  : "--:-- WIB";
+      if (checkOutTimeEl) checkOutTimeEl.textContent = todayAttendance.checkOut ? todayAttendance.checkOut.time  : "--:-- WIB";
+
+      if (alreadyAlert) {
+        alreadyAlert.style.display = "block";
+        alreadyAlert.style.background = "rgba(59, 130, 246, 0.12)";
+        alreadyAlert.style.borderColor = "#3B82F6";
+      }
+      if (alreadyText) {
+        alreadyText.textContent = `Anda Sudah Selesai Bertugas (${todayAttendance.checkOut ? todayAttendance.checkOut.time  : ""})`;
+        alreadyText.style.color = "#1E40AF";
+      }
+      if (alreadySub) {
+        alreadySub.textContent = `Presensi masuk: ${todayAttendance.checkIn ? todayAttendance.checkIn.time  : '-'} • Presensi pulang: ${todayAttendance.checkOut ? todayAttendance.checkOut.time  : '-'}`;
+        alreadySub.style.color = "#2563EB";
+      }
+
+      if (checkInBtn) {
+        checkInBtn.disabled = true;
+        checkInBtn.classList.remove("check-in-locked", "check-in-closed");
+        checkInBtn.classList.add("checked-in-complete");
+        const btnLabel = checkInBtn.querySelector(".btn-label");
+        if (btnLabel) btnLabel.textContent = "SUDAH CHECK-IN";
+        if (checkInSubText) checkInSubText.textContent = "Selesai Hari Kerja";
+      }
+      if (checkOutBtn) {
+        checkOutBtn.disabled = true;
+        checkOutBtn.classList.remove("check-out-locked", "check-in-closed");
+        checkOutBtn.classList.add("checked-in-complete");
+        const outLabel = checkOutBtn.querySelector(".btn-label");
+        if (outLabel) outLabel.textContent = "SUDAH PULANG";
+        if (checkOutSubText) checkOutSubText.textContent = "Selesai: " + (todayAttendance.checkOut ? todayAttendance.checkOut.time  : "");
+      }
+      if (focusCheckInBtn) focusCheckInBtn.disabled = true;
+      if (focusCheckOutBtn) focusCheckOutBtn.disabled = true;
+
+      if (sidebarStatusBadge) {
+        sidebarStatusBadge.textContent = "Selesai";
+        sidebarStatusBadge.style.background = "var(--blue-50)";
+        sidebarStatusBadge.style.color = "var(--blue-600)";
+      }
     } else if (todayAttendance.status === "Hadir" || todayAttendance.status === "Terlambat") {
       const isLate = todayAttendance.status === "Terlambat";
       if (statusBadge) statusBadge.className = isLate ? "status-badge status-terlambat"  : "status-badge status-hadir";
@@ -789,19 +843,30 @@ function initMainApplication() {
 
       if (checkOutBtn) {
         const outLabel = checkOutBtn.querySelector(".btn-label");
-        if (outLabel) outLabel.textContent = "ABSEN PULANG";
+        const outEnd = (timeStatus && timeStatus.checkOutEnd) ? timeStatus.checkOutEnd : "16:00";
 
-        if (timeStatus && !timeStatus.isCheckOutAllowed) {
+        if (timeStatus && timeStatus.isCheckOutExpired) {
           checkOutBtn.disabled = true;
+          checkOutBtn.classList.remove("check-out-locked", "checked-in-complete");
+          checkOutBtn.classList.add("check-in-closed");
+          checkOutBtn.title = `Batas akhir absensi pulang (${outEnd} WIB) telah berakhir`;
+          if (outLabel) outLabel.textContent = "PULANG DITUTUP";
+          if (checkOutSubText) checkOutSubText.textContent = `Batas Akhir (${outEnd} WIB)`;
+          if (focusCheckOutBtn) focusCheckOutBtn.disabled = true;
+        } else if (timeStatus && !timeStatus.isCheckOutAllowed) {
+          checkOutBtn.disabled = true;
+          checkOutBtn.classList.remove("check-in-closed", "checked-in-complete");
           checkOutBtn.classList.add("check-out-locked");
-          checkOutBtn.title = `Presensi pulang aktif mulai pukul ${timeStatus.checkOutTime} WIB (${timeStatus.dayGroup})`;
-          if (checkOutSubText) checkOutSubText.textContent = `Aktif Pukul ${timeStatus.checkOutTime} WIB`;
+          checkOutBtn.title = `Presensi pulang aktif pukul ${timeStatus.checkOutTime} - ${outEnd} WIB (${timeStatus.dayGroup})`;
+          if (outLabel) outLabel.textContent = "ABSEN PULANG";
+          if (checkOutSubText) checkOutSubText.textContent = `Aktif ${timeStatus.checkOutTime} - ${outEnd} WIB`;
           if (focusCheckOutBtn) focusCheckOutBtn.disabled = true;
         } else {
           checkOutBtn.disabled = false;
-          checkOutBtn.classList.remove("check-out-locked");
-          checkOutBtn.title = "Klik untuk melakukan presensi pulang";
-          if (checkOutSubText) checkOutSubText.textContent = timeStatus ? `Siap Pulang (${timeStatus.checkOutTime} WIB)` : "Siap Absen Pulang";
+          checkOutBtn.classList.remove("check-out-locked", "check-in-closed", "checked-in-complete");
+          checkOutBtn.title = `Klik untuk melakukan presensi pulang (s/d ${outEnd} WIB)`;
+          if (outLabel) outLabel.textContent = "ABSEN PULANG";
+          if (checkOutSubText) checkOutSubText.textContent = timeStatus ? `Siap Pulang (s/d ${outEnd} WIB)` : "Siap Absen Pulang";
           if (focusCheckOutBtn) focusCheckOutBtn.disabled = false;
         }
       }
@@ -810,50 +875,6 @@ function initMainApplication() {
         sidebarStatusBadge.textContent = isLate ? "Terlambat"  : "Hadir";
         sidebarStatusBadge.style.background = isLate ? "#FFE4E6"  : "#E8F5DF";
         sidebarStatusBadge.style.color = isLate ? "#9F1239"  : "#3B5F21";
-      }
-    } else if (todayAttendance.status === "Pulang") {
-      if (statusBadge) statusBadge.className = "status-badge status-pulang";
-      if (statusText) statusText.textContent = "Sudah Absen Pulang";
-
-      if (checkInTimeEl) checkInTimeEl.textContent = todayAttendance.checkIn ? todayAttendance.checkIn.time  : "--:-- WIB";
-      if (checkOutTimeEl) checkOutTimeEl.textContent = todayAttendance.checkOut ? todayAttendance.checkOut.time  : "--:-- WIB";
-
-      if (alreadyAlert) {
-        alreadyAlert.style.display = "block";
-        alreadyAlert.style.background = "rgba(59, 130, 246, 0.12)";
-        alreadyAlert.style.borderColor = "#3B82F6";
-      }
-      if (alreadyText) {
-        alreadyText.textContent = `Anda Sudah Selesai Bertugas (${todayAttendance.checkOut ? todayAttendance.checkOut.time  : ""})`;
-        alreadyText.style.color = "#1E40AF";
-      }
-      if (alreadySub) {
-        alreadySub.textContent = `Presensi masuk: ${todayAttendance.checkIn ? todayAttendance.checkIn.time  : '-'} • Presensi pulang: ${todayAttendance.checkOut ? todayAttendance.checkOut.time  : '-'}`;
-        alreadySub.style.color = "#2563EB";
-      }
-
-      if (checkInBtn) {
-        checkInBtn.disabled = true;
-        checkInBtn.classList.remove("check-in-locked", "check-in-closed");
-        checkInBtn.classList.add("checked-in-complete");
-        const btnLabel = checkInBtn.querySelector(".btn-label");
-        if (btnLabel) btnLabel.textContent = "SUDAH CHECK-IN";
-        if (checkInSubText) checkInSubText.textContent = "Selesai Hari Kerja";
-      }
-      if (checkOutBtn) {
-        checkOutBtn.disabled = true;
-        checkOutBtn.classList.remove("check-out-locked");
-        const outLabel = checkOutBtn.querySelector(".btn-label");
-        if (outLabel) outLabel.textContent = "SUDAH PULANG";
-        if (checkOutSubText) checkOutSubText.textContent = "Selesai: " + (todayAttendance.checkOut ? todayAttendance.checkOut.time  : "");
-      }
-      if (focusCheckInBtn) focusCheckInBtn.disabled = true;
-      if (focusCheckOutBtn) focusCheckOutBtn.disabled = true;
-
-      if (sidebarStatusBadge) {
-        sidebarStatusBadge.textContent = "Selesai";
-        sidebarStatusBadge.style.background = "var(--blue-50)";
-        sidebarStatusBadge.style.color = "var(--blue-600)";
       }
     } else if (todayAttendance.status === "Izin" || todayAttendance.status === "Sakit") {
       if (statusBadge) statusBadge.className = "status-badge status-izin";
@@ -1104,26 +1125,37 @@ function initMainApplication() {
     const btnFocusCheckOut = document.getElementById("btnFocusCheckOut");
 
     function handleCheckOutClick() {
-      if (!todayAttendance.checkIn) {
+      if (!todayAttendance.checkIn || !todayAttendance.checkIn.time || todayAttendance.checkIn.time === "-") {
         SoundService.playError();
         showToast("Belum Absen Masuk", "Absensi pulang hanya dapat dilakukan setelah absensi masuk tercatat (FR-04).", "error");
         return;
       }
-      if (todayAttendance.checkOut) {
+      if (todayAttendance.checkOut && todayAttendance.checkOut.time && todayAttendance.checkOut.time !== "-") {
         SoundService.playError();
         showToast("Sudah Pulang", "Absensi pulang sudah disimpan sebelumnya.", "warning");
         return;
       }
 
+      const now = getAppCurrentDate();
       const timeStatus = (typeof StorageService !== "undefined" && StorageService.getTodayAttendanceTimeStatus) 
-        ? StorageService.getTodayAttendanceTimeStatus() 
+        ? StorageService.getTodayAttendanceTimeStatus(now) 
         : null;
+
+      if (timeStatus && timeStatus.isCheckOutExpired) {
+        SoundService.playError();
+        showToast(
+          "Absen Pulang Ditutup",
+          `Batas akhir absensi pulang pukul ${timeStatus.checkOutEnd || "16:00"} WIB telah berakhir.`,
+          "error"
+        );
+        return;
+      }
 
       if (timeStatus && !timeStatus.isCheckOutAllowed) {
         SoundService.playError();
         showToast(
           "Belum Jam Pulang",
-          `Presensi pulang hari ini (${timeStatus.dayGroup}) baru dapat dilakukan mulai pukul ${timeStatus.checkOutTime} WIB sesuai pengaturan jam kepulangan madrasah.`,
+          `Presensi pulang hari ini (${timeStatus.dayGroup}) baru dapat dilakukan pukul ${timeStatus.checkOutTime} s/d ${timeStatus.checkOutEnd || "16:00"} WIB sesuai pengaturan jam kepulangan madrasah.`,
           "warning"
         );
         return;
@@ -1134,8 +1166,22 @@ function initMainApplication() {
 
       const modalCheckOutSchedTime = document.getElementById("modalCheckOutSchedTime");
       if (modalCheckOutSchedTime) {
-        const todaySched = StorageService.getTodayCheckOutSchedule();
-        modalCheckOutSchedTime.textContent = `${todaySched.time} WIB (${todaySched.dayGroup})`;
+        const todaySched = StorageService.getTodayCheckOutSchedule(now);
+        const outEnd = (timeStatus && timeStatus.checkOutEnd) ? timeStatus.checkOutEnd : "16:00";
+        modalCheckOutSchedTime.textContent = `${todaySched.time} - ${outEnd} WIB (${todaySched.dayGroup})`;
+      }
+
+      const modalCheckOutDuration = document.getElementById("modalCheckOutDuration");
+      if (modalCheckOutDuration && todayAttendance.checkIn && todayAttendance.checkIn.time) {
+        const mIn = String(todayAttendance.checkIn.time).match(/(\d{1,2}):(\d{2})/);
+        if (mIn) {
+          const inMins = parseInt(mIn[1], 10) * 60 + parseInt(mIn[2], 10);
+          const nowMins = now.getHours() * 60 + now.getMinutes();
+          const diff = Math.max(0, nowMins - inMins);
+          const h = Math.floor(diff / 60);
+          const m = diff % 60;
+          modalCheckOutDuration.textContent = `${h} Jam ${m} Menit`;
+        }
       }
 
       openModal("modalCheckOut");
@@ -1159,10 +1205,21 @@ function initMainApplication() {
           return;
         }
 
-        const now = new Date();
+        const now = getAppCurrentDate();
         const timeStatus = (typeof StorageService !== "undefined" && StorageService.getTodayAttendanceTimeStatus) 
           ? StorageService.getTodayAttendanceTimeStatus(now) 
           : null;
+
+        if (timeStatus && timeStatus.isCheckOutExpired) {
+          SoundService.playError();
+          showToast(
+            "Absen Pulang Ditutup",
+            `Absen pulang tidak dapat disimpan karena telah melewati batas akhir pukul ${timeStatus.checkOutEnd || "16:00"} WIB.`,
+            "error"
+          );
+          closeModal("modalCheckOut");
+          return;
+        }
 
         if (timeStatus && !timeStatus.isCheckOutAllowed) {
           SoundService.playError();
@@ -1181,7 +1238,15 @@ function initMainApplication() {
 
         const wasLate = todayAttendance.status === "Terlambat" || Boolean(todayAttendance.checkIn && todayAttendance.checkIn.isLate);
         const curDateStr = getAppTodayDateString();
+        const curDayName = getAppTodayDayName();
+        const activeTch = StorageService.getActiveTeacher();
+        const activeNip = activeTch && activeTch.nip && activeTch.nip !== "-" ? String(activeTch.nip).trim() : "";
+        const activeTchId = activeNip || (activeTch ? activeTch.id : "91000074100899");
+
         todayAttendance.date = curDateStr;
+        todayAttendance.day = curDayName;
+        todayAttendance.teacherId = activeTchId;
+        todayAttendance.nip = activeNip;
         todayAttendance.status = "Pulang";
         todayAttendance.checkOut = {
           time: timeFormatted,
@@ -1194,8 +1259,6 @@ function initMainApplication() {
         StorageService.saveTodayAttendance(todayAttendance);
 
         // Sinkronisasi langsung ke Master Rekap Guru agar Admin melihat absen pulang seketika
-        const activeTch = StorageService.getActiveTeacher();
-        const activeTchId = activeTch ? (activeTch.nip || activeTch.id) : "91000074100899";
         syncTeacherAttendanceToMaster(
           activeTchId,
           "Pulang",
@@ -1205,18 +1268,42 @@ function initMainApplication() {
           `Selesai (${todayAttendance.checkIn ? todayAttendance.checkIn.time : ''} - ${timeFormatted})`
         );
 
-        // Update history item for active teacher (pertahankan status kehadiran hakiki Terlambat / Hadir)
+        // Update or insert history item for active teacher (pertahankan status kehadiran hakiki Terlambat / Hadir)
+        let historyUpdated = false;
         attendanceHistory = attendanceHistory.map(item => {
           if (item.date === curDateStr && (!item.teacherId || item.teacherId === activeTchId || (activeTch && (item.teacherId === activeTch.id || item.nip === activeTch.nip)))) {
+            historyUpdated = true;
             const preservedStatus = wasLate ? "Terlambat" : (item.status === "Terlambat" ? "Terlambat" : "Hadir");
             return {
               ...item,
+              day: item.day || curDayName,
               checkOut: timeFormatted,
               status: preservedStatus
             };
           }
           return item;
         });
+        if (!historyUpdated) {
+          attendanceHistory = [
+            {
+              id: `ATT-${curDateStr.replace(/-/g, '')}-${activeTchId}`,
+              teacherId: activeTchId,
+              teacherName: activeTch ? activeTch.name : "",
+              nip: activeNip,
+              date: curDateStr,
+              day: curDayName,
+              checkIn: todayAttendance.checkIn ? todayAttendance.checkIn.time : "-",
+              checkOut: timeFormatted,
+              status: wasLate ? "Terlambat" : "Hadir",
+              statusDetail: wasLate ? "Terlambat" : "Tepat Waktu",
+              location: "Gedung A (18m dari pusat)",
+              coordinates: "-6.208842, 106.845612",
+              device: "Perangkat Guru",
+              correction: null
+            },
+            ...attendanceHistory
+          ];
+        }
         StorageService.saveHistory(attendanceHistory);
 
         SoundService.playSuccess();
@@ -3951,8 +4038,8 @@ function initMainApplication() {
     const bannerJamPulang = document.getElementById("bannerJamPulang");
     const todaySched = StorageService.getTodayCheckOutSchedule(getAppCurrentDate());
     if (bannerJamPulang) {
-      bannerJamPulang.textContent = `Jam Pulang Hari Ini: ${todaySched.time} WIB (${todaySched.dayGroup})`;
-      const tooltipText = `Jadwal Pulang Madrasah: Senin-Kamis ${config.schedule.checkOutSeninKamis || '14:00'} \u2022 Jumat ${config.schedule.checkOutJumat || '11:30'} \u2022 Sabtu ${config.schedule.checkOutSabtu || '12:30'}`;
+      bannerJamPulang.textContent = `Jam Pulang Hari Ini: ${todaySched.time} - 16:00 WIB (${todaySched.dayGroup})`;
+      const tooltipText = `Jadwal Pulang Madrasah: Senin-Kamis ${config.schedule.checkOutSeninKamis || '14:00'} \u2022 Jumat ${config.schedule.checkOutJumat || '11:30'} \u2022 Sabtu ${config.schedule.checkOutSabtu || '12:30'} (Batas Akhir: 16:00 WIB)`;
       if (bannerJamPulang.parentElement) bannerJamPulang.parentElement.title = tooltipText;
     }
 
@@ -3961,7 +4048,7 @@ function initMainApplication() {
       const stdIn = config.schedule.checkInStandard || "07:00";
       const stdOut = todaySched.time || "14:00";
       const dayTag = todaySched.dayGroup ? ` (${todaySched.dayGroup})` : "";
-      clockScheduleHint.innerHTML = `Standar Jam Masuk: <strong id="clockStdCheckIn">${stdIn} WIB</strong> &bull; Jam Pulang${dayTag}: <strong id="clockStdCheckOut">${stdOut} WIB</strong>`;
+      clockScheduleHint.innerHTML = `Standar Jam Masuk: <strong id="clockStdCheckIn">${stdIn} WIB</strong> &bull; Jam Pulang${dayTag}: <strong id="clockStdCheckOut">${stdOut} - 16:00 WIB</strong>`;
     }
 
     const bannerNIP = document.getElementById("bannerNIP");
