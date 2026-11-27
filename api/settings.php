@@ -93,7 +93,7 @@ if ($method === 'GET') {
         } catch (Exception $e) {}
 
         try {
-            $histStmt = $pdo->query("SELECT * FROM attendance ORDER BY date DESC, updated_at DESC LIMIT 250");
+            $histStmt = $pdo->query("SELECT * FROM attendance ORDER BY date DESC, updated_at DESC LIMIT 1000");
             $historyAtt = $histStmt->fetchAll();
         } catch (Exception $e) {}
 

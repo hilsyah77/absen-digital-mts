@@ -2008,9 +2008,19 @@ const StorageService = {
 
     return periods;
   },
-  getTodayCheckOutSchedule(date = new Date()) {
+  getIndoDayNameFromDate(dateStr) {
+    if (!dateStr || typeof dateStr !== "string") return "";
+    const m = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return "";
+    const d = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+    if (isNaN(d.getTime())) return "";
+    const days = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+    return days[d.getDay()] || "";
+  },
+  getTodayCheckOutSchedule(date) {
+    const targetDate = date || ((typeof window !== "undefined" && typeof window.getAppCurrentDate === "function") ? window.getAppCurrentDate() : new Date());
     const config = this.getSchoolConfig();
-    const dayIndex = date.getDay(); // 0 = Minggu, 1 = Senin, ... 5 = Jumat, 6 = Sabtu
+    const dayIndex = targetDate.getDay(); // 0 = Minggu, 1 = Senin, ... 5 = Jumat, 6 = Sabtu
     const sched = config.schedule || {};
     if (dayIndex === 5) {
       return {
@@ -2042,7 +2052,8 @@ const StorageService = {
       };
     }
   },
-  getTodayAttendanceTimeStatus(date = new Date()) {
+  getTodayAttendanceTimeStatus(date) {
+    const targetDate = date || ((typeof window !== "undefined" && typeof window.getAppCurrentDate === "function") ? window.getAppCurrentDate() : new Date());
     const config = this.getSchoolConfig();
     const sched = config.schedule || {};
     
@@ -2050,7 +2061,7 @@ const StorageService = {
     const checkInStandard = sched.checkInStandard || "07:00";
     const checkInLateLimit = sched.checkInLateLimit || "07:15";
     
-    const todayCheckOut = this.getTodayCheckOutSchedule(date);
+    const todayCheckOut = this.getTodayCheckOutSchedule(targetDate);
     const checkOutTime = todayCheckOut.time || "14:00";
 
     const parseToMinutes = (str) => {
@@ -2059,7 +2070,7 @@ const StorageService = {
       return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
     };
 
-    const currentMinutes = date.getHours() * 60 + date.getMinutes();
+    const currentMinutes = targetDate.getHours() * 60 + targetDate.getMinutes();
     const startMins = parseToMinutes(checkInStart);
     const standardMins = parseToMinutes(checkInStandard);
     const lateLimitMins = parseToMinutes(checkInLateLimit);
@@ -2717,7 +2728,12 @@ const StorageService = {
     return "91000074100899";
   },
   setActiveTeacherId(id) {
+    const prevId = localStorage.getItem("hadir_guru_active_teacher_id");
     localStorage.setItem("hadir_guru_active_teacher_id", id);
+    if (prevId && prevId !== id) {
+      // Cegah kebocoran status check-in harian dari akun guru sebelumnya saat berganti akun
+      localStorage.removeItem("hadir_guru_today");
+    }
     const teacher = this.getActiveTeacher();
     if (teacher) {
       let currentProfile = {};
@@ -3057,8 +3073,8 @@ const StorageService = {
         if (Array.isArray(parsed)) {
           parsed.forEach(p => {
             if (p && (p.id || p.nip || p.teacherId)) {
-              // If stored record is from a previous day, ignore its daily check-in status so each day resets cleanly
-              if (p.date && p.date !== curDateStr) {
+              // If stored record has no date or is from a previous day, ignore its daily check-in status so each day resets cleanly
+              if (!p.date || p.date !== curDateStr) {
                 return;
               }
               if (p.id) map[p.id] = p;
@@ -3139,43 +3155,72 @@ const StorageService = {
   },
 
   getTodayAttendance() {
-    const now = new Date();
+    const now = (typeof window !== "undefined" && typeof window.getAppCurrentDate === "function") ? window.getAppCurrentDate() : new Date();
     const curDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const activeTeacher = this.getActiveTeacher();
+    const activeNip = activeTeacher && activeTeacher.nip && activeTeacher.nip !== "-" ? String(activeTeacher.nip).trim() : "";
+    const activeId = activeTeacher ? String(activeTeacher.id || "").trim() : "";
     const stored = localStorage.getItem("hadir_guru_today");
     if (stored) {
       try {
         const parsed = JSON.parse(stored);
         if (parsed && parsed.date === curDateStr) {
-          return parsed;
+          const parsedTid = String(parsed.teacherId || "").trim();
+          const parsedNip = String(parsed.nip || "").trim();
+          const hasOwner = Boolean(parsedTid || parsedNip);
+          const ownerMatches = !activeTeacher || (
+            hasOwner && (
+              (activeNip && (parsedNip === activeNip || parsedTid === activeNip)) ||
+              (activeId && (parsedTid === activeId || parsedNip === activeId))
+            )
+          );
+          if (ownerMatches) {
+            return parsed;
+          }
         }
       } catch (e) { console.error(e); }
     }
-    return INITIAL_TODAY_ATTENDANCE;
+    return {
+      ...INITIAL_TODAY_ATTENDANCE,
+      date: curDateStr,
+      day: this.getIndoDayNameFromDate(curDateStr),
+      teacherId: activeNip || activeId || "",
+      nip: activeNip || ""
+    };
   },
   saveTodayAttendance(data, skipCloud = false) {
-    localStorage.setItem("hadir_guru_today", JSON.stringify(data));
+    const activeTeacher = this.getActiveTeacher();
+    const canonicalNip = activeTeacher
+      ? ((activeTeacher.nip && activeTeacher.nip.length > 3 && activeTeacher.nip !== "-")
+          ? String(activeTeacher.nip).trim()
+          : (activeTeacher.teacherId || activeTeacher.id))
+      : "";
+    const payloadToStore = {
+      ...(data || {}),
+      teacherId: (data && data.teacherId) || canonicalNip || (activeTeacher ? activeTeacher.id : ""),
+      nip: (data && data.nip) || canonicalNip || "",
+      day: (data && data.day) || this.getIndoDayNameFromDate(data && data.date) || ""
+    };
+    localStorage.setItem("hadir_guru_today", JSON.stringify(payloadToStore));
     // Sinkronisasi ke MySQL Hosting via ApiService jika terdeteksi aktif
     if (!skipCloud && typeof ApiService !== "undefined" && ApiService.isReady() && !ApiService.isApplyingServer()) {
-      const activeTeacher = this.getActiveTeacher();
-      if (activeTeacher && data && data.status && data.status !== "Belum Absen") {
-        const canonicalNip = (activeTeacher.nip && activeTeacher.nip.length > 3 && activeTeacher.nip !== "-") 
-          ? String(activeTeacher.nip).trim() 
-          : (activeTeacher.teacherId || activeTeacher.id);
-        const dateStr = data.date || new Date().toISOString().split("T")[0];
+      if (activeTeacher && payloadToStore && payloadToStore.status && payloadToStore.status !== "Belum Absen") {
+        const dateStr = payloadToStore.date || new Date().toISOString().split("T")[0];
         const isLateAtt = Boolean(
-          (data.checkIn && data.checkIn.isLate) ||
-          data.isLate ||
-          (data.statusDetail && data.statusDetail.toLowerCase().includes("terlambat")) ||
-          (data.checkIn && data.checkIn.time && data.checkIn.time.replace(/[^0-9:]/g, "").slice(0, 5) > "07:00")
+          (payloadToStore.checkIn && payloadToStore.checkIn.isLate) ||
+          payloadToStore.isLate ||
+          (payloadToStore.statusDetail && payloadToStore.statusDetail.toLowerCase().includes("terlambat")) ||
+          (payloadToStore.checkIn && payloadToStore.checkIn.time && payloadToStore.checkIn.time.replace(/[^0-9:]/g, "").slice(0, 5) > "07:00")
         );
-        const safeStatus = (data.status === "Pulang") ? (isLateAtt ? "Terlambat" : "Hadir") : data.status;
+        const safeStatus = (payloadToStore.status === "Pulang") ? (isLateAtt ? "Terlambat" : "Hadir") : payloadToStore.status;
         ApiService.recordAttendance({
-          ...data,
+          ...payloadToStore,
           status: safeStatus,
           id: `${canonicalNip}_${dateStr}`,
           teacherId: canonicalNip,
           teacherName: activeTeacher.name,
-          nip: canonicalNip
+          nip: canonicalNip,
+          day: payloadToStore.day || this.getIndoDayNameFromDate(dateStr)
         }).catch(err => console.warn("[ApiService] MySQL sync error:", err));
       }
     }
@@ -3188,7 +3233,8 @@ const StorageService = {
         if (Array.isArray(parsed)) {
           let modified = false;
           const sanitized = parsed.map(item => {
-            if (item && item.status === "Pulang") {
+            if (!item || typeof item !== "object") return item;
+            if (item.status === "Pulang") {
               const inClean = (item.checkIn || "").replace(/[^0-9:]/g, "").slice(0, 5);
               const isLate = Boolean(
                 item.isLate ||
@@ -3198,8 +3244,16 @@ const StorageService = {
               item.status = isLate ? "Terlambat" : "Hadir";
               modified = true;
             }
+            if ((!item.day || !String(item.day).trim()) && item.date) {
+              const resolvedDay = this.getIndoDayNameFromDate(item.date);
+              if (resolvedDay) {
+                item.day = resolvedDay;
+                modified = true;
+              }
+            }
             return item;
-          });
+          }).filter(Boolean);
+          sanitized.sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
           if (modified) {
             localStorage.setItem("hadir_guru_history", JSON.stringify(sanitized));
           }
@@ -3207,7 +3261,7 @@ const StorageService = {
         }
       } catch (e) { console.error(e); }
     }
-    return INITIAL_ATTENDANCE_HISTORY;
+    return [...INITIAL_ATTENDANCE_HISTORY];
   },
   saveHistory(data) {
     localStorage.setItem("hadir_guru_history", JSON.stringify(data));

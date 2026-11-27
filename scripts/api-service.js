@@ -440,25 +440,31 @@ const ApiService = {
           }
         }
 
+        const getIndoDayName = (dateStr) => {
+          if (!dateStr || typeof dateStr !== "string") return "";
+          const m = dateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+          if (!m) return "";
+          const d = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+          if (isNaN(d.getTime())) return "";
+          const days = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+          return days[d.getDay()] || "";
+        };
+
         // 6. Sinkronisasi Presensi Harian Semua Guru (Mode Admin & Mode Guru Lintas Browser)
         if (typeof StorageService !== "undefined") {
-          let allTeachersAtt = Array.isArray(settings.all_teachers_attendance) && settings.all_teachers_attendance.length > 0
-            ? settings.all_teachers_attendance
-            : StorageService.getAllTeachersAttendance();
-
-          // Pastikan tanggal sesuai hari ini
-          if (Array.isArray(allTeachersAtt) && allTeachersAtt.length > 0 && allTeachersAtt[0].date && allTeachersAtt[0].date !== todayDateStr) {
-            localStorage.removeItem("hadir_guru_all_teachers");
-            allTeachersAtt = StorageService.getAllTeachersAttendance();
-          }
+          // Bangun ulang baseline hari ini secara bersih (cegah data check-in kemarin terbawa dari settings lama)
+          localStorage.removeItem("hadir_guru_all_teachers");
+          let allTeachersAtt = StorageService.getAllTeachersAttendance();
 
           const todayRows = Array.isArray(bundle.today_attendance) ? bundle.today_attendance : [];
-          if (todayRows.length > 0 && Array.isArray(allTeachersAtt)) {
-            const activeTeacher = StorageService.getActiveTeacher();
-            const activeNip = activeTeacher ? String(activeTeacher.nip || "").trim() : "";
-            const activeId = activeTeacher ? String(activeTeacher.id || "").trim() : "";
+          const activeTeacher = StorageService.getActiveTeacher();
+          const activeNip = activeTeacher && activeTeacher.nip && activeTeacher.nip !== "-" ? String(activeTeacher.nip).trim() : "";
+          const activeId = activeTeacher ? String(activeTeacher.id || "").trim() : "";
+          let activeTeacherFoundInTodayDb = false;
 
+          if (todayRows.length > 0 && Array.isArray(allTeachersAtt)) {
             todayRows.forEach(row => {
+              if (!row || (row.date && row.date !== todayDateStr)) return;
               const rowNip = String(row.nip || "").trim();
               const rowTid = String(row.teacher_id || "").trim();
               const idx = allTeachersAtt.findIndex(item =>
@@ -484,33 +490,36 @@ const ApiService = {
                 };
               }
 
-              // Jika guru yang sedang aktif di browser ini sudah absen di browser lain, sinkronkan hadir_guru_today
-              if (activeTeacher && ((rowNip && rowNip === activeNip) || (rowTid && (rowTid === activeId || rowTid === activeNip)))) {
+              // Jika guru yang sedang aktif di browser ini sudah absen di browser/perangkat lain, sinkronkan hadir_guru_today
+              if (activeTeacher && ((rowNip && activeNip && rowNip === activeNip) || (rowTid && (rowTid === activeId || (activeNip && rowTid === activeNip))))) {
+                activeTeacherFoundInTodayDb = true;
                 const curToday = StorageService.getTodayAttendance() || {};
                 const syncedToday = {
                   ...curToday,
+                  teacherId: activeNip || activeId,
+                  nip: activeNip,
                   date: row.date || todayDateStr,
-                  day: row.day || curToday.day || "",
+                  day: row.day || curToday.day || getIndoDayName(row.date || todayDateStr),
                   status: statusStr,
                   statusDetail: detailStr,
-                  checkIn: {
+                  checkIn: checkInStr !== "-" ? {
                     ...(curToday.checkIn || {}),
-                    time: checkInStr !== "-" ? checkInStr : (curToday.checkIn?.time || "-"),
+                    time: checkInStr,
                     lat: row.check_in_lat ? Number(row.check_in_lat) : (curToday.checkIn?.lat || null),
                     lng: row.check_in_lng ? Number(row.check_in_lng) : (curToday.checkIn?.lng || null),
                     distance: row.check_in_distance || (curToday.checkIn?.distance || "15 Meter"),
                     device: row.check_in_device || (curToday.checkIn?.device || "Perangkat Guru"),
                     verified: true,
                     isLate: isLateBool
-                  },
-                  checkOut: {
+                  } : null,
+                  checkOut: checkOutStr !== "-" ? {
                     ...(curToday.checkOut || {}),
-                    time: checkOutStr !== "-" ? checkOutStr : (curToday.checkOut?.time || "-"),
+                    time: checkOutStr,
                     lat: row.check_out_lat ? Number(row.check_out_lat) : (curToday.checkOut?.lat || null),
                     lng: row.check_out_lng ? Number(row.check_out_lng) : (curToday.checkOut?.lng || null),
                     distance: row.check_out_distance || (curToday.checkOut?.distance || "-"),
-                    verified: checkOutStr !== "-"
-                  }
+                    verified: true
+                  } : null
                 };
                 const curTodayRaw = localStorage.getItem("hadir_guru_today");
                 const nextTodayRaw = JSON.stringify(syncedToday);
@@ -520,6 +529,23 @@ const ApiService = {
                 }
               }
             });
+          }
+
+          // Jika di database MySQL hari ini guru aktif BELUM tercatat absen, bersihkan cache lokal agar tidak terdeteksi sudah check-in
+          if (activeTeacher && !activeTeacherFoundInTodayDb && Array.isArray(bundle.today_attendance)) {
+            const curTodayRaw = localStorage.getItem("hadir_guru_today");
+            if (curTodayRaw) {
+              try {
+                const parsedToday = JSON.parse(curTodayRaw);
+                if (parsedToday && parsedToday.status && parsedToday.status !== "Belum Absen" && parsedToday.status !== "Izin" && parsedToday.status !== "Sakit") {
+                  localStorage.removeItem("hadir_guru_today");
+                  hasChanges = true;
+                }
+              } catch (e) {
+                localStorage.removeItem("hadir_guru_today");
+                hasChanges = true;
+              }
+            }
           }
 
           const curAllRaw = localStorage.getItem("hadir_guru_all_teachers");
@@ -536,12 +562,15 @@ const ApiService = {
         if (settingHist.length > 0 || dbHistRows.length > 0) {
           const histMap = new Map();
           settingHist.forEach(item => {
-            if (!item) return;
+            if (!item || !item.date) return;
             const k = `${item.nip || item.teacherId || item.id}_${item.date}`;
-            histMap.set(k, item);
+            histMap.set(k, {
+              ...item,
+              day: (item.day && String(item.day).trim()) ? item.day : getIndoDayName(item.date)
+            });
           });
           dbHistRows.forEach(row => {
-            if (!row) return;
+            if (!row || !row.date) return;
             const isLateBool = Boolean(Number(row.is_late));
             const k = `${row.nip || row.teacher_id}_${row.date}`;
             const prev = histMap.get(k) || {};
@@ -551,6 +580,9 @@ const ApiService = {
               const lateDetected = isLateBool || (row.status_detail && row.status_detail.includes("Terlambat")) || (prev.statusDetail && prev.statusDetail.includes("Terlambat")) || (inClean && inClean > "07:00");
               itemStatus = lateDetected ? "Terlambat" : "Hadir";
             }
+            const resolvedDay = (row.day && String(row.day).trim())
+              || (prev.day && String(prev.day).trim())
+              || getIndoDayName(row.date);
             histMap.set(k, {
               ...prev,
               id: row.id || prev.id || k,
@@ -558,7 +590,7 @@ const ApiService = {
               nip: row.nip || row.teacher_id || prev.nip,
               teacherName: row.teacher_name || prev.teacherName || "",
               date: row.date,
-              day: row.day || prev.day || "",
+              day: resolvedDay,
               checkIn: row.check_in_time || prev.checkIn || "-",
               checkOut: row.check_out_time || prev.checkOut || "-",
               distance: row.check_in_distance || prev.distance || "18 Meter",
@@ -568,7 +600,12 @@ const ApiService = {
               verified: true
             });
           });
-          const mergedHist = Array.from(histMap.values());
+          // Urutkan dari tanggal terbaru ke terlama agar Aktivitas Presensi Terakhir selalu tampil update terbaru
+          const mergedHist = Array.from(histMap.values()).sort((a, b) => {
+            const cmpDate = String(b.date || "").localeCompare(String(a.date || ""));
+            if (cmpDate !== 0) return cmpDate;
+            return String(b.checkIn || "").localeCompare(String(a.checkIn || ""));
+          });
           const curHistRaw = localStorage.getItem("hadir_guru_history");
           const nextHistRaw = JSON.stringify(mergedHist);
           if (curHistRaw !== nextHistRaw) {

@@ -573,43 +573,61 @@ function initMainApplication() {
       if (!activeTeacher) return;
 
       const curDateStr = getAppTodayDateString();
+      const curDayName = getAppTodayDayName();
+      const activeNip = activeTeacher.nip && activeTeacher.nip !== "-" ? String(activeTeacher.nip).trim() : "";
+      const activeId = String(activeTeacher.id || "").trim();
       const storedToday = StorageService.getTodayAttendance();
       todayAttendance.date = curDateStr;
+      todayAttendance.day = curDayName;
+      todayAttendance.teacherId = activeNip || activeId;
+      todayAttendance.nip = activeNip;
 
       const allTeachers = StorageService.getAllTeachersAttendance();
       const record = allTeachers.find(t =>
         t.id === activeTeacher.id ||
-        (activeTeacher.nip && activeTeacher.nip !== "-" && (t.nip === activeTeacher.nip || t.id === activeTeacher.nip)) ||
+        (activeNip && (t.nip === activeNip || t.id === activeNip)) ||
         t.name === activeTeacher.name
       );
+      const isRecordToday = Boolean(record && record.date === curDateStr);
 
-      if (record && (record.status === "Izin" || record.status === "Sakit")) {
+      const storedTid = storedToday ? String(storedToday.teacherId || "").trim() : "";
+      const storedNip = storedToday ? String(storedToday.nip || "").trim() : "";
+      const isStoredOwnedByActive = Boolean(
+        storedToday &&
+        storedToday.date === curDateStr &&
+        (
+          (activeNip && (storedNip === activeNip || storedTid === activeNip)) ||
+          (activeId && (storedTid === activeId || storedNip === activeId))
+        )
+      );
+
+      if (isRecordToday && (record.status === "Izin" || record.status === "Sakit")) {
         todayAttendance.status = record.status;
         todayAttendance.checkIn = null;
         todayAttendance.checkOut = null;
-      } else if (record && record.status && record.status !== "Belum Absen" && record.checkIn && record.checkIn !== "-") {
+      } else if (isRecordToday && record.status && record.status !== "Belum Absen" && record.checkIn && record.checkIn !== "-") {
         todayAttendance.status = record.status;
         todayAttendance.checkIn = {
-          ...(storedToday && storedToday.checkIn ? storedToday.checkIn : {}),
+          ...(isStoredOwnedByActive && storedToday.checkIn ? storedToday.checkIn : {}),
           time: record.checkIn,
-          lat: (storedToday && storedToday.checkIn && storedToday.checkIn.lat) || -6.208842,
-          lng: (storedToday && storedToday.checkIn && storedToday.checkIn.lng) || 106.845612,
-          distance: (storedToday && storedToday.checkIn && storedToday.checkIn.distance) || "18 Meter",
+          lat: (isStoredOwnedByActive && storedToday.checkIn && storedToday.checkIn.lat) || -6.208842,
+          lng: (isStoredOwnedByActive && storedToday.checkIn && storedToday.checkIn.lng) || 106.845612,
+          distance: (isStoredOwnedByActive && storedToday.checkIn && storedToday.checkIn.distance) || "18 Meter",
           verified: true,
           isLate: Boolean(record.isLate),
-          photo: (storedToday && storedToday.checkIn && storedToday.checkIn.photo) || null,
-          device: (storedToday && storedToday.checkIn && storedToday.checkIn.device) || "Perangkat Guru"
+          photo: (isStoredOwnedByActive && storedToday.checkIn && storedToday.checkIn.photo) || null,
+          device: (isStoredOwnedByActive && storedToday.checkIn && storedToday.checkIn.device) || "Perangkat Guru"
         };
         todayAttendance.checkOut = (record.checkOut && record.checkOut !== "-") ? {
-          ...(storedToday && storedToday.checkOut ? storedToday.checkOut : {}),
+          ...(isStoredOwnedByActive && storedToday.checkOut ? storedToday.checkOut : {}),
           time: record.checkOut,
-          lat: (storedToday && storedToday.checkOut && storedToday.checkOut.lat) || -6.208842,
-          lng: (storedToday && storedToday.checkOut && storedToday.checkOut.lng) || 106.845612,
-          distance: (storedToday && storedToday.checkOut && storedToday.checkOut.distance) || "18 Meter",
+          lat: (isStoredOwnedByActive && storedToday.checkOut && storedToday.checkOut.lat) || -6.208842,
+          lng: (isStoredOwnedByActive && storedToday.checkOut && storedToday.checkOut.lng) || 106.845612,
+          distance: (isStoredOwnedByActive && storedToday.checkOut && storedToday.checkOut.distance) || "18 Meter",
           verified: true
-        } : (storedToday && storedToday.checkOut && storedToday.checkOut.time && storedToday.checkOut.time !== "-" ? storedToday.checkOut : null);
-      } else if (storedToday && storedToday.date === curDateStr && storedToday.status && storedToday.status !== "Belum Absen" && storedToday.checkIn && storedToday.checkIn.time && storedToday.checkIn.time !== "-") {
-        // Pertahankan presensi hari ini jika sudah tersimpan di hadir_guru_today dan sinkronkan balik ke master
+        } : (isStoredOwnedByActive && storedToday.checkOut && storedToday.checkOut.time && storedToday.checkOut.time !== "-" ? storedToday.checkOut : null);
+      } else if (isStoredOwnedByActive && storedToday.status && storedToday.status !== "Belum Absen" && storedToday.checkIn && storedToday.checkIn.time && storedToday.checkIn.time !== "-") {
+        // Pertahankan presensi hari ini milik guru aktif jika sudah tersimpan di hadir_guru_today dan sinkronkan balik ke master
         todayAttendance.status = storedToday.status;
         todayAttendance.checkIn = storedToday.checkIn;
         todayAttendance.checkOut = (storedToday.checkOut && storedToday.checkOut.time && storedToday.checkOut.time !== "-") ? storedToday.checkOut : null;
@@ -656,8 +674,20 @@ function initMainApplication() {
     const alreadySub = document.getElementById("alreadyCheckedInSub");
 
     const timeStatus = (typeof StorageService !== "undefined" && StorageService.getTodayAttendanceTimeStatus) 
-      ? StorageService.getTodayAttendanceTimeStatus() 
+      ? StorageService.getTodayAttendanceTimeStatus(getAppCurrentDate()) 
       : null;
+
+    if (timeStatus) {
+      const clockScheduleHint = document.getElementById("clockScheduleHint");
+      if (clockScheduleHint) {
+        const dayTag = timeStatus.dayGroup ? ` (${timeStatus.dayGroup})` : "";
+        clockScheduleHint.innerHTML = `Standar Jam Masuk: <strong id="clockStdCheckIn">${timeStatus.checkInStandard} WIB</strong> &bull; Jam Pulang${dayTag}: <strong id="clockStdCheckOut">${timeStatus.checkOutTime} WIB</strong>`;
+      }
+      const bannerJamPulang = document.getElementById("bannerJamPulang");
+      if (bannerJamPulang) {
+        bannerJamPulang.textContent = `Jam Pulang Hari Ini: ${timeStatus.checkOutTime} WIB (${timeStatus.dayGroup})`;
+      }
+    }
 
     if (todayAttendance.status === "Belum Absen") {
       if (statusBadge) statusBadge.className = "status-badge status-belum-absen";
@@ -996,7 +1026,12 @@ function initMainApplication() {
         const curDateStr = getAppTodayDateString();
         const curDayName = getAppTodayDayName();
 
+        const activeTchForCheckIn = StorageService.getActiveTeacher();
+        const activeNipForCheckIn = activeTchForCheckIn && activeTchForCheckIn.nip && activeTchForCheckIn.nip !== "-" ? String(activeTchForCheckIn.nip).trim() : "";
         todayAttendance.date = curDateStr;
+        todayAttendance.day = curDayName;
+        todayAttendance.teacherId = activeNipForCheckIn || (activeTchForCheckIn ? activeTchForCheckIn.id : "");
+        todayAttendance.nip = activeNipForCheckIn;
         todayAttendance.status = statusStr;
         todayAttendance.checkIn = {
           time: timeFormatted,
@@ -1281,9 +1316,14 @@ function initMainApplication() {
     tbody.innerHTML = "";
     const activeTch = StorageService.getActiveTeacher();
     const activeTchId = activeTch ? (activeTch.nip || activeTch.id) : null;
-    const teacherHistory = activeTchId
+    const teacherHistory = (activeTchId
       ? attendanceHistory.filter(h => !h.teacherId || h.teacherId === activeTchId || (activeTch && (h.teacherId === activeTch.id || h.nip === activeTch.nip)))
-      : attendanceHistory;
+      : [...attendanceHistory]
+    ).sort((a, b) => {
+      const cmpDate = String(b.date || "").localeCompare(String(a.date || ""));
+      if (cmpDate !== 0) return cmpDate;
+      return String(b.checkIn || "").localeCompare(String(a.checkIn || ""));
+    });
     const recent = teacherHistory.slice(0, 5);
 
     if (recent.length === 0) {
@@ -1307,9 +1347,14 @@ function initMainApplication() {
       if (item.status === "Izin") statusBadgeClass = "badge-izin";
       if (item.status === "Sakit") statusBadgeClass = "badge-sakit";
 
+      const resolvedDay = (item.day && String(item.day).trim())
+        || (typeof StorageService !== "undefined" && typeof StorageService.getIndoDayNameFromDate === "function"
+          ? StorageService.getIndoDayNameFromDate(item.date)
+          : "");
+
       tr.innerHTML = `
         <td>
-          <strong>${item.day}</strong>, ${formatDateShort(item.date)}
+          <strong>${resolvedDay || "-"}</strong>, ${formatDateShort(item.date)}
         </td>
         <td class="time-stamp-cell">${item.checkIn}</td>
         <td class="time-stamp-cell">${item.checkOut}</td>
@@ -1368,6 +1413,13 @@ function initMainApplication() {
       );
     }
 
+    // Sort newest first so latest attendance always appears at the top
+    filtered.sort((a, b) => {
+      const cmpDate = String(b.date || "").localeCompare(String(a.date || ""));
+      if (cmpDate !== 0) return cmpDate;
+      return String(b.checkIn || "").localeCompare(String(a.checkIn || ""));
+    });
+
     tbody.innerHTML = "";
 
     if (filtered.length === 0) {
@@ -1399,10 +1451,15 @@ function initMainApplication() {
         `;
       }
 
+      const resolvedDay = (item.day && String(item.day).trim())
+        || (typeof StorageService !== "undefined" && typeof StorageService.getIndoDayNameFromDate === "function"
+          ? StorageService.getIndoDayNameFromDate(item.date)
+          : "");
+
       tr.innerHTML = `
         <td style="font-family: 'JetBrains Mono'; font-size: 0.78rem; font-weight: 600; color: var(--text-muted);">${item.id}</td>
         <td>
-          <div style="font-weight: 700;">${item.day}, ${formatDateShort(item.date)}</div>
+          <div style="font-weight: 700;">${resolvedDay || "-"}, ${formatDateShort(item.date)}</div>
           <div style="font-size: 0.72rem; color: var(--text-muted);">${item.statusDetail || "-"}</div>
           ${correctionAlert}
         </td>
@@ -3892,11 +3949,19 @@ function initMainApplication() {
     }
 
     const bannerJamPulang = document.getElementById("bannerJamPulang");
+    const todaySched = StorageService.getTodayCheckOutSchedule(getAppCurrentDate());
     if (bannerJamPulang) {
-      const todaySched = StorageService.getTodayCheckOutSchedule();
       bannerJamPulang.textContent = `Jam Pulang Hari Ini: ${todaySched.time} WIB (${todaySched.dayGroup})`;
       const tooltipText = `Jadwal Pulang Madrasah: Senin-Kamis ${config.schedule.checkOutSeninKamis || '14:00'} \u2022 Jumat ${config.schedule.checkOutJumat || '11:30'} \u2022 Sabtu ${config.schedule.checkOutSabtu || '12:30'}`;
       if (bannerJamPulang.parentElement) bannerJamPulang.parentElement.title = tooltipText;
+    }
+
+    const clockScheduleHint = document.getElementById("clockScheduleHint");
+    if (clockScheduleHint) {
+      const stdIn = config.schedule.checkInStandard || "07:00";
+      const stdOut = todaySched.time || "14:00";
+      const dayTag = todaySched.dayGroup ? ` (${todaySched.dayGroup})` : "";
+      clockScheduleHint.innerHTML = `Standar Jam Masuk: <strong id="clockStdCheckIn">${stdIn} WIB</strong> &bull; Jam Pulang${dayTag}: <strong id="clockStdCheckOut">${stdOut} WIB</strong>`;
     }
 
     const bannerNIP = document.getElementById("bannerNIP");

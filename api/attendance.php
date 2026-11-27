@@ -161,6 +161,13 @@ if ($method === 'POST') {
     }
 
     $day = trim($input['day'] ?? ($existing ? $existing['day'] : ''));
+    if (empty($day) && !empty($dateStr)) {
+        $ts = strtotime($dateStr);
+        if ($ts !== false) {
+            $indoDays = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+            $day = $indoDays[(int)date('w', $ts)];
+        }
+    }
 
     // UPSERT ke tabel attendance
     $sql = "
